@@ -1165,7 +1165,7 @@ const secIO=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)ret
 document.querySelectorAll('section[data-c]').forEach(s=>secIO.observe(s));
 // 스크롤 스토리: 화면 가운데 온 사례에 맞춰 왼쪽 화면 교체
 document.querySelectorAll('.scrolly').forEach(sc=>{const layers=sc.querySelectorAll('.layer'),steps=sc.querySelectorAll('.step'),cnt=sc.querySelector('.count');
- const io=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;const i=+e.target.dataset.i;steps.forEach((s,j)=>s.classList.toggle('on',j===i));layers.forEach((l,j)=>l.classList.toggle('on',j===i));cnt.textContent=pad2(i+1)+' / '+pad2(steps.length)}),{rootMargin:'-48% 0px -48% 0px'});
+ const io=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;const i=+e.target.dataset.i;steps.forEach((s,j)=>s.classList.toggle('on',j===i));layers.forEach((l,j)=>l.classList.toggle('on',j===i));cnt.textContent=pad2(i+1)+' / '+pad2(steps.length)}),{rootMargin:'-42% 0px -42% 0px'});
  steps.forEach(s=>io.observe(s))});
 // 진행선
 const bar=document.querySelector('.bar');let tk=0;
@@ -1197,16 +1197,21 @@ document.querySelectorAll('.pad').forEach(pad=>{const cv=pad.querySelector('canv
  pad.querySelector('.clr').onclick=()=>{ctx.clearRect(0,0,cv.width,cv.height);info.classList.remove('warn');info.textContent='직접 그어 보세요'}});
 
 
-// 사례 시뮬레이션 단계 진행 (pips 클릭 제어 + 호버 일시정지)
-document.querySelectorAll('.story').forEach(sim=>{const caps=sim.querySelectorAll('.cap li'),pipsBox=sim.querySelector('.pips'),n=caps.length,layer=sim.closest('.layer');let s=0,paused=false,tId;
+// 사례 시뮬레이션 단계 진행 (pips 클릭 제어 + 호버 일시정지 + 스크롤 재진입 동기화)
+document.querySelectorAll('.story').forEach(sim=>{const caps=sim.querySelectorAll('.cap li'),pipsBox=sim.querySelector('.pips'),n=caps.length,layer=sim.closest('.layer');let s=0,paused=false,vis=false,tId;
  sim.style.setProperty('--dur','2.4s');
+ const active=()=>vis&&layer.classList.contains('on');
  const renderPips=()=>{pipsBox.innerHTML=[...Array(n)].map((_,j)=>`<button type="button" aria-label="${j+1}단계" class="${j<s?'done':j===s?'on':''}"></button>`).join('')+'<span class="sim-hint">단계 클릭 · 호버 시 정지</span>';
-  pipsBox.querySelectorAll('button').forEach((b,j)=>b.onclick=()=>{go(j);restart()})};
+  pipsBox.querySelectorAll('button').forEach((b,j)=>b.onclick=()=>{go(j);if(active())restart()})};
  const go=i=>{s=i;sim.dataset.s=i;caps.forEach((c,j)=>c.classList.toggle('on',j===i));renderPips()};
- const restart=()=>{clearInterval(tId);tId=setInterval(()=>{if(!paused&&layer.classList.contains('on'))go((s+1)%n);else if(!layer.classList.contains('on')&&s)go(0)},2400)};
- sim.addEventListener('pointerenter',()=>{paused=true;sim.classList.add('paused')});
- sim.addEventListener('pointerleave',()=>{paused=false;sim.classList.remove('paused')});
- go(0);restart()});
+ const stop=()=>{clearInterval(tId);tId=0;paused=false;sim.classList.remove('paused')};
+ const restart=()=>{clearInterval(tId);tId=setInterval(()=>{if(!paused&&active())go((s+1)%n)},2400)};
+ const sync=()=>{if(active()){paused=false;sim.classList.remove('paused');go(0);restart()}else{stop()}};
+ sim.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse'){paused=true;sim.classList.add('paused')}});
+ ['pointerleave','pointercancel'].forEach(ev=>sim.addEventListener(ev,()=>{if(!paused)return;paused=false;sim.classList.remove('paused');if(active()){go(s);restart()}}));
+ new MutationObserver(sync).observe(layer,{attributes:true,attributeFilter:['class']});
+ new IntersectionObserver(([e])=>{vis=e.isIntersecting;sync()},{threshold:.15}).observe(sim);
+ go(0)});
 // 히어로 흐름선 캔버스 (끊긴 양끝 노드 + 커서 접근 시 자연스럽게 연결되는 글로우, 화면 밖에서는 정지)
 (()=>{const cv=document.querySelector('.flowbg'),ctx=cv.getContext('2d'),hero=cv.parentElement;let W=0,H=0,run=false,t=0,mx=-1e3,my=-1e3;
  const fit=()=>{const d=Math.min(devicePixelRatio||1,2),r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=W*d;cv.height=H*d;ctx.setTransform(d,0,0,d,0,0)};
@@ -1257,29 +1262,39 @@ const DEP_CAP={
  before:['배포 전부터 탭이 열려 있습니다','새 버전(v2)을 배포하며 기존 v1.js를 지웁니다','열려 있던 탭에서 이동하며 v1.js를 요청합니다','파일이 없어 404 → 공통 오류 화면으로 깨집니다'],
  after:['배포 전부터 탭이 열려 있습니다','v2를 배포해도 기존 v1.js를 남겨 둡니다','열려 있던 탭에서 이동하며 v1.js를 요청합니다','v1 파일로 정상 표시, 실패해도 1회 자동 새로고침으로 복구']
 };
-document.querySelectorAll('.dep').forEach(sim=>{const layer=sim.closest('.layer'),cap=sim.querySelector('.tcap'),pips=sim.querySelector('.pips'),btns=sim.querySelectorAll('.seg button'),v1Tag=sim.querySelector('.file.v1 em');let s=0,paused=false,tId;
+document.querySelectorAll('.dep').forEach(sim=>{const layer=sim.closest('.layer'),cap=sim.querySelector('.tcap'),pips=sim.querySelector('.pips'),btns=sim.querySelectorAll('.seg button'),v1Tag=sim.querySelector('.file.v1 em');let s=0,paused=false,vis=false,tId;
  sim.style.setProperty('--dur','2.4s');
+ const active=()=>vis&&layer.classList.contains('on');
  const draw=()=>{const arr=DEP_CAP[sim.dataset.m];sim.dataset.s=s;cap.textContent=arr[s];v1Tag.textContent=sim.dataset.m==='before'?'삭제됨':'보존';
   pips.innerHTML=arr.map((_,j)=>`<button type="button" aria-label="${j+1}단계" class="${j<s?'done':j===s?'on':''}"></button>`).join('')+'<span class="sim-hint">단계 클릭 · 호버 시 정지</span>';
-  pips.querySelectorAll('button').forEach((b,j)=>b.onclick=()=>{s=j;draw();restart()})};
- const restart=()=>{clearInterval(tId);tId=setInterval(()=>{if(!paused&&layer.classList.contains('on')){s=(s+1)%DEP_CAP[sim.dataset.m].length;draw()}else if(!layer.classList.contains('on')&&s){s=0;draw()}},2400)};
- btns.forEach(b=>b.onclick=()=>{sim.dataset.m=b.dataset.m;btns.forEach(x=>x.setAttribute('aria-pressed',x===b));s=0;draw();restart()});
- sim.addEventListener('pointerenter',()=>{paused=true;sim.classList.add('paused')});
- sim.addEventListener('pointerleave',()=>{paused=false;sim.classList.remove('paused')});
- draw();restart()});
+  pips.querySelectorAll('button').forEach((b,j)=>b.onclick=()=>{s=j;draw();if(active())restart()})};
+ const stop=()=>{clearInterval(tId);tId=0;paused=false;sim.classList.remove('paused')};
+ const restart=()=>{clearInterval(tId);tId=setInterval(()=>{if(!paused&&active()){s=(s+1)%DEP_CAP[sim.dataset.m].length;draw()}},2400)};
+ const sync=()=>{if(active()){paused=false;sim.classList.remove('paused');s=0;draw();restart()}else{stop()}};
+ btns.forEach(b=>b.onclick=()=>{sim.dataset.m=b.dataset.m;btns.forEach(x=>x.setAttribute('aria-pressed',x===b));s=0;draw();if(active())restart()});
+ sim.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse'){paused=true;sim.classList.add('paused')}});
+ ['pointerleave','pointercancel'].forEach(ev=>sim.addEventListener(ev,()=>{if(!paused)return;paused=false;sim.classList.remove('paused');if(active()){draw();restart()}}));
+ new MutationObserver(sync).observe(layer,{attributes:true,attributeFilter:['class']});
+ new IntersectionObserver(([e])=>{vis=e.isIntersecting;sync()},{threshold:.15}).observe(sim);
+ draw()});
 
-// 대화 한 턴 시뮬레이션 (Before / After 전환 + pips 클릭 제어 + 호버 일시정지)
+// 대화 한 턴 시뮬레이션 (Before / After 전환 + pips 클릭 제어 + 호버 일시정지 + 스크롤 재진입 동기화)
 const TURN_CAP={after:['질문을 음성으로 읽어 줍니다 · !369','10초 동안 녹음·선택이 없으면 · !556','후보 칩을 받으려고 다시 묻습니다 · !556','칩을 고르거나, 건너뛰기·그만 받기로 끝낼 수 있습니다 · !217'],before:['질문이 글자로만 보입니다','아이가 답하지 않으면','이어갈 흐름이 없어 대화가 멈춥니다']};
-document.querySelectorAll('.turn').forEach(sim=>{const layer=sim.closest('.layer'),cap=sim.querySelector('.tcap'),pips=sim.querySelector('.pips'),btns=sim.querySelectorAll('.seg button');let s=0,paused=false,tId;
+document.querySelectorAll('.turn').forEach(sim=>{const layer=sim.closest('.layer'),cap=sim.querySelector('.tcap'),pips=sim.querySelector('.pips'),btns=sim.querySelectorAll('.seg button');let s=0,paused=false,vis=false,tId;
  sim.style.setProperty('--dur','2.4s');
+ const active=()=>vis&&layer.classList.contains('on');
  const draw=()=>{const arr=TURN_CAP[sim.dataset.m];if(!arr)return;sim.dataset.s=s;cap.textContent=arr[s];
   pips.innerHTML=arr.map((_,j)=>`<button type="button" aria-label="${j+1}단계" class="${j<s?'done':j===s?'on':''}"></button>`).join('')+'<span class="sim-hint">단계 클릭 · 호버 시 정지</span>';
-  pips.querySelectorAll('button').forEach((b,j)=>b.onclick=()=>{s=j;draw();restart()})};
- const restart=()=>{clearInterval(tId);tId=setInterval(()=>{if(!paused&&layer.classList.contains('on')&&TURN_CAP[sim.dataset.m]){s=(s+1)%TURN_CAP[sim.dataset.m].length;draw()}},2400)};
- btns.forEach(b=>b.onclick=()=>{sim.dataset.m=b.dataset.m;btns.forEach(x=>x.setAttribute('aria-pressed',x===b));s=0;draw();restart()});
- sim.addEventListener('pointerenter',()=>{paused=true;sim.classList.add('paused')});
- sim.addEventListener('pointerleave',()=>{paused=false;sim.classList.remove('paused')});
- draw();restart()});
+  pips.querySelectorAll('button').forEach((b,j)=>b.onclick=()=>{s=j;draw();if(active())restart()})};
+ const stop=()=>{clearInterval(tId);tId=0;paused=false;sim.classList.remove('paused')};
+ const restart=()=>{clearInterval(tId);tId=setInterval(()=>{if(!paused&&active()&&TURN_CAP[sim.dataset.m]){s=(s+1)%TURN_CAP[sim.dataset.m].length;draw()}},2400)};
+ const sync=()=>{if(active()){paused=false;sim.classList.remove('paused');s=0;draw();restart()}else{stop()}};
+ btns.forEach(b=>b.onclick=()=>{sim.dataset.m=b.dataset.m;btns.forEach(x=>x.setAttribute('aria-pressed',x===b));s=0;draw();if(active())restart()});
+ sim.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse'){paused=true;sim.classList.add('paused')}});
+ ['pointerleave','pointercancel'].forEach(ev=>sim.addEventListener(ev,()=>{if(!paused)return;paused=false;sim.classList.remove('paused');if(active()){draw();restart()}}));
+ new MutationObserver(sync).observe(layer,{attributes:true,attributeFilter:['class']});
+ new IntersectionObserver(([e])=>{vis=e.isIntersecting;sync()},{threshold:.15}).observe(sim);
+ draw()});
 // 구현 범위 지도: 영역을 누르면 관련 MR 표시
 document.querySelectorAll('.map').forEach(map=>{const box=map.nextElementSibling,nodes=map.querySelectorAll('.node');
  const show=b=>{nodes.forEach(x=>x.setAttribute('aria-pressed',x===b));const n=JSON.parse(decodeURIComponent(b.dataset.d));
@@ -1331,8 +1346,9 @@ document.querySelectorAll('.pmap').forEach(sim=>{const layer=sim.closest('.layer
   }
   await wait(3200);if(ok()&&layer.classList.contains('on'))play()}
  btns.forEach(b=>b.onclick=()=>{sim.dataset.m=b.dataset.m;btns.forEach(x=>x.setAttribute('aria-pressed',x===b));play()});
- new MutationObserver(()=>{if(layer.classList.contains('on'))play();else run++}).observe(layer,{attributes:true,attributeFilter:['class']});
- if(layer.classList.contains('on'))play()});
+ let vis=false;const syncP=()=>{if(vis&&layer.classList.contains('on'))play();else run++};
+ new MutationObserver(syncP).observe(layer,{attributes:true,attributeFilter:['class']});
+ new IntersectionObserver(([e])=>{vis=e.isIntersecting;syncP()},{threshold:.15}).observe(sim)});
 
 // 사례 결과 숫자 카운트
 const bigIO=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;e.target.querySelectorAll('[data-to]').forEach(count);bigIO.unobserve(e.target)}),{threshold:.6});
